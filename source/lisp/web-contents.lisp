@@ -153,8 +153,9 @@ Must be called off the CEF UI thread. USER-GESTURE is ignored."
                                     (quality 80))
   "Return lossy WebP bytes of the page, or NIL.
 BEYOND-VIEWPORT-P paints the whole document offscreen, scaled to fit
-MAX-WIDTH and MAX-HEIGHT. The live view is not resized. Otherwise the image
-is the visible page. Must be called off the CEF UI thread. An older libcl-cef
+MAX-WIDTH and MAX-HEIGHT. The live view is not resized. That needs a CEF with
+CefBrowserHost::CaptureDocumentPreview, and returns NIL without. Otherwise the
+image is the visible page. Must be called off the CEF UI thread. An older libcl-cef
 without the capture entry point returns NIL."
   (when (and *library-loaded-p*
              (cffi:foreign-symbol-pointer "cl_cef_view_capture_screenshot"))
