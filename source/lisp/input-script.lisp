@@ -51,19 +51,32 @@ it, and asks again when the document has grown."
                                      :alt (ps:@ event alt-key)
                                      :meta (ps:@ event meta-key))))
                   t))
-       (ps:chain document
-                 (add-event-listener
-                  "mouseover"
-                  (lambda (event)
-                    (let ((node (ps:@ event target))
-                          (href ""))
-                      (loop while (and node (not href))
-                            do (if (ps:@ node href)
-                                   (setf href (ps:@ node href))
-                                   (setf node (ps:@ node parent-element))))
-                      (when href
-                        (send (ps:create :kind "hover" :url href)))))
-                  t))
+       ;; Report the link under the pointer whenever it changes, and "" once
+       ;; the pointer leaves links or the page, so a hovered URL does not stay.
+       (let ((hovered ""))
+         (flet ((hover (href)
+                  (unless (eql href hovered)
+                    (setf hovered href)
+                    (send (ps:create :kind "hover" :url href)))))
+           (ps:chain document
+                     (add-event-listener
+                      "mouseover"
+                      (lambda (event)
+                        (let ((node (ps:@ event target))
+                              (href ""))
+                          (loop while (and node (not href))
+                                do (if (ps:@ node href)
+                                       (setf href (ps:@ node href))
+                                       (setf node (ps:@ node parent-element))))
+                          (hover href)))
+                      t))
+           (ps:chain document
+                     (add-event-listener
+                      "mouseout"
+                      (lambda (event)
+                        (unless (ps:@ event related-target)
+                          (hover "")))
+                      t))))
        (unless (eql window (ps:@ window top))
          (return-from nil))
        (let ((scrolling ps:false)
