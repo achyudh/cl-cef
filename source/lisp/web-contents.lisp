@@ -243,6 +243,21 @@ An empty string clears the filter. The match is exact and case-insensitive."
 (defmethod get-user-agent ((web-contents web-contents))
   (or (take-string (cl-cef-view-get-user-agent (id web-contents))) ""))
 
+(export-always 'execute-devtools-method)
+(defmethod execute-devtools-method ((web-contents web-contents) method &optional params)
+  "Run the DevTools protocol METHOD, such as \"Emulation.setAutoDarkModeOverride\".
+PARAMS is NIL, a string holding a JSON object, or a Lisp object that cl-json
+encodes as one; write false as a JSON string, since cl-json encodes NIL as null.
+A call made before the browser exists runs once it is created.  Return non-nil
+when the call is queued.  The result is not reported."
+  (plusp (cl-cef-view-execute-devtools-method
+          (id web-contents)
+          method
+          (etypecase params
+            (null nil)
+            (string params)
+            (t (cl-json:encode-json-to-string params))))))
+
 (export-always 'set-proxy)
 (defmethod set-proxy ((web-contents web-contents) proxy-server &optional bypass-list)
   "Send traffic through PROXY-SERVER, a string such as \"http://localhost:8080\".
