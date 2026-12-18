@@ -216,6 +216,9 @@
 (defcef "cl_cef_set_background_color" :void
   (color :unsigned-int))
 
+(defcef "cl_cef_set_color_scheme" :void
+  (scheme :int))
+
 (defcef "cl_cef_view_create" :int
   (url :string)
   (alloy :int)

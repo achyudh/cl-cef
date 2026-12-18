@@ -431,6 +431,15 @@ std::vector<std::string> g_scheme_names;
 std::string g_root_cache_path;
 std::atomic<bool> g_initialized{false};
 std::atomic<cef_color_t> g_background_color{0};
+// 0 leaves Chromium on the system color scheme, 1 is light, and 2 is dark.
+std::atomic<int> g_color_scheme{0};
+
+void ApplyColorScheme(const CefRefPtr<CefRequestContext>& context) {
+  int scheme = g_color_scheme.load();
+  if (!context || scheme == 0)
+    return;
+  context->SetChromeColorScheme(scheme == 2 ? CEF_COLOR_VARIANT_DARK : CEF_COLOR_VARIANT_LIGHT, 0);
+}
 std::atomic<bool> g_quitting{false};
 std::atomic<bool> g_loop_done{false};
 // Browsers still alive. Released on the UI thread, before CefShutdown.
@@ -4437,6 +4446,7 @@ void ViewContextHandler::Finish() {
 void ViewContextHandler::OnRequestContextInitialized(CefRefPtr<CefRequestContext> context) {
   if (!record_->destroying && context) {
     record_->context = context;
+    ApplyColorScheme(context);
     // The status, message, and prompt views use this context. Their buttons
     // fetch lisp: URLs, which only resolve where a factory is registered.
     RegisterSchemeFactories(context);
@@ -4454,6 +4464,41 @@ void ViewContextHandler::OnRequestContextInitialized(CefRefPtr<CefRequestContext
 
 void cl_cef_set_background_color(unsigned int color) {
   g_background_color.store(NormalizeBackground(color));
+  if (!g_initialized.load())
+    return;
+  // Windows painted the previous default when they were made.
+  CallUI([]() {
+    std::vector<CefRefPtr<CefWindow>> windows;
+    {
+      std::lock_guard<std::mutex> lock(g_mu);
+      for (const auto& entry : g_windows)
+        if (entry.second && entry.second->window)
+          windows.push_back(entry.second->window);
+    }
+    for (const auto& window : windows)
+      PaintWindowBackground(window);
+  });
+}
+
+void cl_cef_set_color_scheme(int scheme) {
+  g_color_scheme.store(scheme == 1 || scheme == 2 ? scheme : 0);
+  if (!g_initialized.load())
+    return;
+  CallUI([]() {
+    std::vector<CefRefPtr<CefRequestContext>> contexts;
+    if (CefRefPtr<CefRequestContext> global = CefRequestContext::GetGlobalContext())
+      contexts.push_back(global);
+    {
+      std::lock_guard<std::mutex> lock(g_mu);
+      for (const auto& entry : g_views) {
+        const auto& record = entry.second;
+        if (record && record->isolated && record->context)
+          contexts.push_back(record->context);
+      }
+    }
+    for (const auto& context : contexts)
+      ApplyColorScheme(context);
+  });
 }
 
 int cl_cef_view_create(const char* url, int alloy, int isolated, unsigned int background_color) {
