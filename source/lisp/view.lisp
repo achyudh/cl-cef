@@ -73,10 +73,21 @@ BACKGROUND-COLOR is an opaque ARGB integer shown before a document paints.
     (install-native-view view url :background-color background-color))
   view)
 
+(export-always 'set-color-scheme)
+(defun set-color-scheme (scheme)
+  "Set the color scheme of Chromium's own interface, such as menus and form
+controls, and the `prefers-color-scheme' pages see unless told otherwise.
+SCHEME is :SYSTEM, :LIGHT or :DARK.  It applies at once, to every view, and
+Chromium keeps it in the profile for later sessions."
+  (ensure-library)
+  (cl-cef-set-color-scheme (ecase scheme (:system 0) (:light 1) (:dark 2)))
+  scheme)
+
 (export-always 'set-default-background-color)
 (defun set-default-background-color (color)
-  "Set the background used before a document paints.
-COLOR is an opaque ARGB integer, as in #xFF2E3440. Call this before `launch'."
+  "Set the background used before a document paints, and behind views.
+COLOR is an opaque ARGB integer, as in #xFF2E3440.  Open windows repaint
+with it."
   (ensure-library)
   (cl-cef-set-background-color (or color 0))
   color)
