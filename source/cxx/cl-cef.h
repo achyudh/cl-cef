@@ -164,6 +164,10 @@ void cl_cef_window_set_viewport_frame(int window_id,
                                       unsigned int border_color);
 
 void cl_cef_set_background_color(unsigned int color);
+/* Set the color scheme of Chromium's own interface, such as menus and form
+ * controls, and the prefers-color-scheme pages see by default: 0 follows the
+ * system, 1 is light, and 2 is dark.  It applies to every request context. */
+void cl_cef_set_color_scheme(int scheme);
 
 int cl_cef_view_create(const char* url, int alloy, int isolated, unsigned int background_color);
 void cl_cef_view_destroy(int id);
