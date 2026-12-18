@@ -2290,6 +2290,20 @@ class Client : public CefClient,
     Emit(view_id_, "{\"event\":\"page-title-updated\",\"title\":" + JsonString(title.ToString()) + "}");
   }
 
+  void OnLoadingProgressChange(CefRefPtr<CefBrowser> browser, double progress) override {
+    (void)browser;
+    auto view = FindView(view_id_);
+    if (!view || view->destroying)
+      return;
+    // PROGRESS goes from 0.0 to 1.0.  Written from thousandths, it is a JSON
+    // number whatever the C locale's decimal separator.
+    long thousandths = std::clamp(std::lround(progress * 1000.0), 0L, 1000L);
+    char fraction[4];
+    std::snprintf(fraction, sizeof fraction, "%03ld", thousandths % 1000);
+    std::string number = thousandths == 1000 ? "1" : std::string("0.") + fraction;
+    Emit(view_id_, "{\"event\":\"loading-progress\",\"progress\":" + number + "}");
+  }
+
   void OnFullscreenModeChange(CefRefPtr<CefBrowser> browser, bool fullscreen) override {
     (void)browser;
     Emit(view_id_,
