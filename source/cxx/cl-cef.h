@@ -236,7 +236,8 @@ char* cl_cef_view_devtools_call(int id,
 
 /*
  * Lossy WebP of the page. BEYOND_VIEWPORT 0 is the visible frame. Non-zero is the
- * whole document, scaled to fit MAX_WIDTH and MAX_HEIGHT. QUALITY is 1-100.
+ * whole document, scaled to fit MAX_WIDTH and MAX_HEIGHT; that needs a CEF with
+ * CefBrowserHost::CaptureDocumentPreview, and returns NULL without. QUALITY is 1-100.
  * Returns malloc'd bytes. *SIZE is the byte count. *SUCCESS is 1 on success.
  * Must not be called on the UI thread. Caller frees with cl_cef_string_free.
  */
