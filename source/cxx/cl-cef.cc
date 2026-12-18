@@ -5260,6 +5260,7 @@ void* cl_cef_view_capture_screenshot(int id,
     return params;
   };
   if (beyond_viewport) {
+#ifdef CL_CEF_HAS_DOCUMENT_PREVIEW
     // Paint the document into an offscreen canvas. captureScreenshot resizes
     // the live view to do this, so it is not used here.
     CefRefPtr<CefBrowser> browser = record->browser;
@@ -5318,6 +5319,11 @@ void* cl_cef_view_capture_screenshot(int id,
       }
     }
     return copy_bytes(bytes);
+#else
+    // This CEF has no CefBrowserHost::CaptureDocumentPreview, and
+    // captureScreenshot would resize the live view.
+    return nullptr;
+#endif
   }
 
   bool shot_ok = false;
