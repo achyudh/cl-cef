@@ -5122,6 +5122,28 @@ char* cl_cef_view_get_user_agent(int id) {
   return Dup(agent);
 }
 
+int cl_cef_view_execute_devtools_method(int id, const char* method, const char* params_json) {
+  auto record = FindView(id);
+  if (!record || !method || !*method)
+    return 0;
+  CefRefPtr<CefDictionaryValue> params;
+  if (params_json && *params_json) {
+    CefRefPtr<CefValue> value = CefParseJSON(params_json, JSON_PARSER_RFC);
+    if (!value || value->GetType() != VTYPE_DICTIONARY)
+      return 0;
+    params = value->GetDictionary();
+  }
+  std::string name = method;
+  // The call may wait in `pending' until the browser exists, so it owns
+  // its arguments.
+  CallUI([record, name, params]() {
+    WithBrowser(record, [name, params](CefRefPtr<CefBrowser> browser) {
+      browser->GetHost()->ExecuteDevToolsMethod(0, name, params);
+    });
+  });
+  return 1;
+}
+
 void cl_cef_view_set_proxy(int id, const char* proxy_server, const char* bypass_list) {
   auto record = FindView(id);
   std::string server = proxy_server ? proxy_server : "";

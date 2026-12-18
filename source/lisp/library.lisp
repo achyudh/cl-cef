@@ -416,6 +416,11 @@
 (defcef "cl_cef_view_get_user_agent" :pointer
   (id :int))
 
+(defcef "cl_cef_view_execute_devtools_method" :int
+  (id :int)
+  (method :string)
+  (params-json :string))
+
 (defcef "cl_cef_view_set_proxy" :void
   (id :int)
   (proxy-server :string)

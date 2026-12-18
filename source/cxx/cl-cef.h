@@ -248,6 +248,12 @@ void cl_cef_view_set_images_enabled(int id, int enabled);
 int cl_cef_view_images_enabled(int id);
 void cl_cef_view_set_blocked_hosts(int id, const char* hosts);
 void cl_cef_view_set_user_agent(int id, const char* user_agent);
+/* Run the DevTools protocol METHOD on the view's browser, with PARAMS_JSON a
+ * JSON object, or NULL or "" for none.  A call made before the browser
+ * exists runs once it is created.  The result is not reported.  Returns 1
+ * when the call is queued, 0 when the view is unknown, METHOD is empty, or
+ * PARAMS_JSON is not a JSON object. */
+int cl_cef_view_execute_devtools_method(int id, const char* method, const char* params_json);
 char* cl_cef_view_get_user_agent(int id);
 void cl_cef_view_set_proxy(int id, const char* proxy_server, const char* bypass_list);
 char* cl_cef_view_get_proxy(int id);
