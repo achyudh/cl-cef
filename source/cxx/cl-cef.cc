@@ -5305,10 +5305,15 @@ void cl_cef_view_set_user_agent(int id, const char* user_agent) {
     if (!record)
       return;
     record->user_agent = agent;
-    WithBrowser(record, [&](CefRefPtr<CefBrowser> browser) {
+    // Without a browser yet, this runs later from `pending', so it owns what
+    // it uses.  Its message ID comes from the view's counter: an ID of 0
+    // would take one the counter hands out again, and the next JavaScript
+    // evaluation on the view would never get its reply.
+    WithBrowser(record, [record, agent](CefRefPtr<CefBrowser> browser) {
       CefRefPtr<CefDictionaryValue> params = CefDictionaryValue::Create();
       params->SetString("userAgent", agent);
-      browser->GetHost()->ExecuteDevToolsMethod(0, "Network.setUserAgentOverride", params);
+      browser->GetHost()->ExecuteDevToolsMethod(++record->devtools_message_id,
+                                                "Network.setUserAgentOverride", params);
     });
   });
 }
