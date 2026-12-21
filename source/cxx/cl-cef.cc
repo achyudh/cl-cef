@@ -2420,9 +2420,20 @@ class Client : public CefClient,
                       CefRefPtr<CefRequest> request,
                       bool user_gesture,
                       bool is_redirect) override {
-    (void)user_gesture;
     if (router_)
       router_->OnBeforeBrowse(browser, frame);
+    if (frame && frame->IsMain() && request) {
+      // Lisp may take the navigation over, for instance to sign in another
+      // way, and consumes the event to cancel it.  This runs on the UI
+      // thread, so listeners only decide and leave the work to another one.
+      std::string url = request->GetURL().ToString();
+      int consumed = Emit(view_id_,
+                          "{\"event\":\"before-browse\",\"url\":" + JsonString(url) +
+                              ",\"redirect\":" + (is_redirect ? "true" : "false") +
+                              ",\"userGesture\":" + (user_gesture ? "true" : "false") + "}");
+      if (consumed != 0)
+        return true;
+    }
     if (is_redirect && frame && frame->IsMain() && request) {
       std::string next = request->GetURL().ToString();
       if (ReportsVisibleUrl(browser, next))
