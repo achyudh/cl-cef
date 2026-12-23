@@ -350,6 +350,8 @@ a list of names such as \"notifications\", \"microphone\" or \"screen\"; and
 the request with a non-nil return value and answers it then or later. A request
 that none takes is refused. `:permission-request-withdrawn' has the `:request'
 that the page stopped waiting for, as it navigated away.
+`:media-access-changed' says whether the page captures `:video', the camera or
+the screen, and `:audio'.
 
 Callbacks run on the CEF UI thread. They must return without waiting on that
 thread. When ONCE-P is non-nil, CALLBACK is removed after it runs."))

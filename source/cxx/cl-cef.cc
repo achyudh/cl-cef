@@ -2465,6 +2465,18 @@ class Client : public CefClient,
     Emit(view_id_, "{\"event\":\"page-title-updated\",\"title\":" + JsonString(title.ToString()) + "}");
   }
 
+  void OnMediaAccessChange(CefRefPtr<CefBrowser> browser,
+                           bool has_video_access,
+                           bool has_audio_access) override {
+    (void)browser;
+    auto view = FindView(view_id_);
+    if (!view || view->destroying)
+      return;
+    Emit(view_id_, std::string("{\"event\":\"media-access-changed\",\"video\":") +
+                       (has_video_access ? "true" : "false") +
+                       ",\"audio\":" + (has_audio_access ? "true" : "false") + "}");
+  }
+
   void OnLoadingProgressChange(CefRefPtr<CefBrowser> browser, double progress) override {
     (void)browser;
     auto view = FindView(view_id_);
