@@ -216,6 +216,20 @@ int cl_cef_view_is_audio_muted(int id);
 #define CL_CEF_PERMISSION_DENY 2
 int cl_cef_permission_request_answer(int request, int answer);
 
+/*
+ * The site settings that Chromium stores permissions in, for the profile of
+ * view ID.  URL is the site that asks, TOP_URL the page it is embedded in, or
+ * URL again.  PERMISSION is a name from a "permission-request" event.  NONE
+ * means that Chromium asks.  The setters return 0 when nothing was stored.
+ */
+#define CL_CEF_SITE_SETTING_NONE 0
+#define CL_CEF_SITE_SETTING_ALLOW 1
+#define CL_CEF_SITE_SETTING_BLOCK 2
+int cl_cef_view_get_site_setting(int id, const char* url, const char* top_url, const char* permission);
+int cl_cef_view_set_site_setting(int id, const char* url, const char* top_url, const char* permission, int setting);
+/* Lift the block that Chromium puts on a site after repeated dismissals. */
+int cl_cef_view_clear_permission_dismissals(int id, const char* url);
+
 void cl_cef_view_show_devtools(int id);
 void cl_cef_view_close_devtools(int id);
 void cl_cef_view_undo(int id);
