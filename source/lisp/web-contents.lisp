@@ -145,6 +145,16 @@ Must be called off the CEF UI thread. USER-GESTURE is ignored."
         (when json
           (cl-json:decode-json-from-string json))))))
 
+(export-always 'answer-permission-request)
+(defun answer-permission-request (request answer)
+  "Answer REQUEST, the `:request' of a `:permission-request' event.
+ANSWER is `:allow', `:deny' or `:dismiss'. Chromium remembers the first two for
+the origin, except for a media request: that is only answered, and `:dismiss'
+denies it. Chromium asks again after a dismissal, but blocks the origin for a
+week after three. Return NIL when the page no longer waits for REQUEST."
+  (plusp (cl-cef-permission-request-answer
+          request (ecase answer (:dismiss 0) (:allow 1) (:deny 2)))))
+
 (export-always 'devtools-call)
 (defmethod devtools-call ((web-contents web-contents) method &optional params-json)
   "Run DevTools METHOD on WEB-CONTENTS and return the result JSON string.

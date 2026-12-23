@@ -343,6 +343,14 @@ bridge event. A non-nil return value consumes synchronous events such as
 `:open-url-from-tab' is a middle-click or Control-click on a link. DATA includes
 `:url' and `:disposition', either \"background-tab\" or \"foreground-tab\".
 
+`:permission-request' is a page asking for permissions. DATA includes
+`:request', a number for `answer-permission-request'; `:origin'; `:permissions',
+a list of names such as \"notifications\", \"microphone\" or \"screen\"; and
+`:media', true for the microphone, the camera and the screen. A callback takes
+the request with a non-nil return value and answers it then or later. A request
+that none takes is refused. `:permission-request-withdrawn' has the `:request'
+that the page stopped waiting for, as it navigated away.
+
 Callbacks run on the CEF UI thread. They must return without waiting on that
 thread. When ONCE-P is non-nil, CALLBACK is removed after it runs."))
 

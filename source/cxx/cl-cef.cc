@@ -2032,7 +2032,120 @@ bool NestedMainFrame(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame) {
   return !committed.empty() && committed != visible;
 }
 
+struct PermissionName {
+  const char* name;
+  uint32_t flag;
+};
+
+// Names for the types of a permission prompt.  A type that is not listed, such
+// as one a newer CEF adds, is reported as "other".
+const PermissionName kPromptPermissions[] = {
+    {"ar-session", CEF_PERMISSION_TYPE_AR_SESSION},
+    {"camera-pan-tilt-zoom", CEF_PERMISSION_TYPE_CAMERA_PAN_TILT_ZOOM},
+    {"camera", CEF_PERMISSION_TYPE_CAMERA_STREAM},
+    {"captured-surface-control", CEF_PERMISSION_TYPE_CAPTURED_SURFACE_CONTROL},
+    {"clipboard", CEF_PERMISSION_TYPE_CLIPBOARD},
+    {"disk-quota", CEF_PERMISSION_TYPE_DISK_QUOTA},
+    {"file-system-access", CEF_PERMISSION_TYPE_FILE_SYSTEM_ACCESS},
+    {"geolocation", CEF_PERMISSION_TYPE_GEOLOCATION},
+    {"hand-tracking", CEF_PERMISSION_TYPE_HAND_TRACKING},
+    {"identity-provider", CEF_PERMISSION_TYPE_IDENTITY_PROVIDER},
+    {"idle-detection", CEF_PERMISSION_TYPE_IDLE_DETECTION},
+    {"keyboard-lock", CEF_PERMISSION_TYPE_KEYBOARD_LOCK},
+    {"local-fonts", CEF_PERMISSION_TYPE_LOCAL_FONTS},
+    {"local-network", CEF_PERMISSION_TYPE_LOCAL_NETWORK},
+    {"loopback-network", CEF_PERMISSION_TYPE_LOOPBACK_NETWORK},
+    {"microphone", CEF_PERMISSION_TYPE_MIC_STREAM},
+    {"midi-sysex", CEF_PERMISSION_TYPE_MIDI_SYSEX},
+    {"multiple-downloads", CEF_PERMISSION_TYPE_MULTIPLE_DOWNLOADS},
+    {"notifications", CEF_PERMISSION_TYPE_NOTIFICATIONS},
+    {"pointer-lock", CEF_PERMISSION_TYPE_POINTER_LOCK},
+    {"protected-media-identifier", CEF_PERMISSION_TYPE_PROTECTED_MEDIA_IDENTIFIER},
+    {"register-protocol-handler", CEF_PERMISSION_TYPE_REGISTER_PROTOCOL_HANDLER},
+    {"sensors", CEF_PERMISSION_TYPE_SENSORS},
+    {"storage-access", CEF_PERMISSION_TYPE_STORAGE_ACCESS},
+    {"top-level-storage-access", CEF_PERMISSION_TYPE_TOP_LEVEL_STORAGE_ACCESS},
+    {"vr-session", CEF_PERMISSION_TYPE_VR_SESSION},
+    {"web-app-installation", CEF_PERMISSION_TYPE_WEB_APP_INSTALLATION},
+    {"window-management", CEF_PERMISSION_TYPE_WINDOW_MANAGEMENT},
+};
+
+const PermissionName kMediaPermissions[] = {
+    {"microphone", CEF_MEDIA_PERMISSION_DEVICE_AUDIO_CAPTURE},
+    {"camera", CEF_MEDIA_PERMISSION_DEVICE_VIDEO_CAPTURE},
+    {"screen-audio", CEF_MEDIA_PERMISSION_DESKTOP_AUDIO_CAPTURE},
+    {"screen", CEF_MEDIA_PERMISSION_DESKTOP_VIDEO_CAPTURE},
+};
+
+// The JSON array of the names in TABLE that FLAGS has set.
+template <size_t N>
+std::string PermissionNamesJson(const PermissionName (&table)[N], uint32_t flags) {
+  std::string names;
+  for (const auto& entry : table) {
+    if (!(flags & entry.flag))
+      continue;
+    names += (names.empty() ? "" : ",") + JsonString(entry.name);
+    flags &= ~entry.flag;
+  }
+  if (flags)
+    names += (names.empty() ? "" : ",") + JsonString("other");
+  return "[" + names + "]";
+}
+
+// A page's request for permissions that Lisp has yet to answer.  Either PROMPT
+// or MEDIA is set.
+struct PermissionRequest {
+  int view_id = 0;
+  uint64_t prompt_id = 0;
+  CefRefPtr<CefPermissionPromptCallback> prompt;
+  uint32_t media_permissions = 0;
+  CefRefPtr<CefMediaAccessCallback> media;
+};
+
+// Only used on the UI thread.
+std::unordered_map<int, PermissionRequest> g_permission_requests;
+int g_next_permission_request = 1;
+
+// Hand REQUEST to Lisp.  Return false, and forget it, when no listener takes
+// it: CEF then refuses it.
+bool AskPermission(PermissionRequest request, const std::string& origin, const std::string& names) {
+  int view_id = request.view_id;
+  int id = g_next_permission_request++;
+  bool media = request.media != nullptr;
+  g_permission_requests.emplace(id, std::move(request));
+  int taken = Emit(view_id, "{\"event\":\"permission-request\",\"request\":" + std::to_string(id) +
+                                ",\"origin\":" + JsonString(origin) +
+                                ",\"permissions\":" + names +
+                                ",\"media\":" + (media ? "true" : "false") + "}");
+  // A listener that answered already took the request off the table.
+  return taken != 0 || g_permission_requests.erase(id) == 0;
+}
+
+// Tell Lisp that the page no longer waits for request ID.
+void WithdrawPermissionRequest(int view_id, int id) {
+  Emit(view_id, "{\"event\":\"permission-request-withdrawn\",\"request\":" + std::to_string(id) + "}");
+}
+
+// Cancel the media requests of a view whose page is gone.  CEF withdraws
+// permission prompts by itself, but not these.
+void WithdrawMediaRequests(int view_id) {
+  std::vector<std::pair<int, CefRefPtr<CefMediaAccessCallback>>> stale;
+  for (auto it = g_permission_requests.begin(); it != g_permission_requests.end();) {
+    if (it->second.view_id == view_id && it->second.media) {
+      stale.emplace_back(it->first, it->second.media);
+      it = g_permission_requests.erase(it);
+    } else {
+      ++it;
+    }
+  }
+  for (const auto& [id, callback] : stale) {
+    callback->Cancel();
+    WithdrawPermissionRequest(view_id, id);
+  }
+}
+
 class Client : public CefClient,
+               public CefPermissionHandler,
                public CefLifeSpanHandler,
                public CefLoadHandler,
                public CefDisplayHandler,
@@ -2061,6 +2174,52 @@ class Client : public CefClient,
   CefRefPtr<CefDownloadHandler> GetDownloadHandler() override { return this; }
   CefRefPtr<CefContextMenuHandler> GetContextMenuHandler() override { return this; }
   CefRefPtr<CefFocusHandler> GetFocusHandler() override { return this; }
+  CefRefPtr<CefPermissionHandler> GetPermissionHandler() override { return this; }
+
+  bool OnShowPermissionPrompt(CefRefPtr<CefBrowser> browser,
+                              uint64_t prompt_id,
+                              const CefString& requesting_origin,
+                              uint32_t requested_permissions,
+                              CefRefPtr<CefPermissionPromptCallback> callback) override {
+    (void)browser;
+    PermissionRequest request;
+    request.view_id = view_id_;
+    request.prompt_id = prompt_id;
+    request.prompt = callback;
+    return AskPermission(std::move(request), requesting_origin.ToString(),
+                         PermissionNamesJson(kPromptPermissions, requested_permissions));
+  }
+
+  void OnDismissPermissionPrompt(CefRefPtr<CefBrowser> browser,
+                                 uint64_t prompt_id,
+                                 cef_permission_request_result_t result) override {
+    (void)browser;
+    (void)result;
+    // This also runs after an answer, which took the request off the table.
+    for (auto it = g_permission_requests.begin(); it != g_permission_requests.end(); ++it) {
+      if (it->second.prompt && it->second.prompt_id == prompt_id) {
+        int id = it->first;
+        g_permission_requests.erase(it);
+        WithdrawPermissionRequest(view_id_, id);
+        return;
+      }
+    }
+  }
+
+  bool OnRequestMediaAccessPermission(CefRefPtr<CefBrowser> browser,
+                                      CefRefPtr<CefFrame> frame,
+                                      const CefString& requesting_origin,
+                                      uint32_t requested_permissions,
+                                      CefRefPtr<CefMediaAccessCallback> callback) override {
+    (void)browser;
+    (void)frame;
+    PermissionRequest request;
+    request.view_id = view_id_;
+    request.media_permissions = requested_permissions;
+    request.media = callback;
+    return AskPermission(std::move(request), requesting_origin.ToString(),
+                         PermissionNamesJson(kMediaPermissions, requested_permissions));
+  }
 
   bool OnProcessMessageReceived(CefRefPtr<CefBrowser> browser,
                                 CefRefPtr<CefFrame> frame,
@@ -2202,6 +2361,7 @@ class Client : public CefClient,
       router_->RemoveHandler(queries_.get());
       router_->OnBeforeClose(browser);
     }
+    WithdrawMediaRequests(view_id_);
     if (view) {
       view->browser = nullptr;
       view->close_started = true;
@@ -2243,6 +2403,7 @@ class Client : public CefClient,
     std::string url = frame->GetURL().ToString();
     if (!frame->IsMain() || !ReportsVisibleUrl(browser, url))
       return;
+    WithdrawMediaRequests(view_id_);
     Emit(view_id_, "{\"event\":\"did-start-loading\",\"url\":" + JsonString(url) + "}");
   }
 
@@ -4956,6 +5117,28 @@ void cl_cef_view_set_audio_muted(int id, int muted) {
     record->muted = muted != 0;
     if (record->browser)
       record->browser->GetHost()->SetAudioMuted(record->muted);
+  });
+}
+
+int cl_cef_permission_request_answer(int request, int answer) {
+  return CallUI([request, answer]() {
+    auto found = g_permission_requests.find(request);
+    if (found == g_permission_requests.end())
+      return 0;
+    // Off the table first, so that the callbacks below find it answered.
+    PermissionRequest pending = std::move(found->second);
+    g_permission_requests.erase(found);
+    if (pending.media) {
+      if (answer == CL_CEF_PERMISSION_ALLOW)
+        pending.media->Continue(pending.media_permissions);
+      else
+        pending.media->Cancel();
+    } else {
+      pending.prompt->Continue(answer == CL_CEF_PERMISSION_ALLOW  ? CEF_PERMISSION_RESULT_ACCEPT
+                               : answer == CL_CEF_PERMISSION_DENY ? CEF_PERMISSION_RESULT_DENY
+                                                                  : CEF_PERMISSION_RESULT_DISMISS);
+    }
+    return 1;
   });
 }
 

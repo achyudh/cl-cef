@@ -206,6 +206,16 @@ void cl_cef_view_set_zoom_factor(int id, double factor);
 double cl_cef_view_get_zoom_factor(int id);
 void cl_cef_view_set_audio_muted(int id, int muted);
 int cl_cef_view_is_audio_muted(int id);
+
+/*
+ * Answer REQUEST, the number a "permission-request" event gave.  A dismissed
+ * media request is denied.  Returns 0 when the page no longer waits for it.
+ */
+#define CL_CEF_PERMISSION_DISMISS 0
+#define CL_CEF_PERMISSION_ALLOW 1
+#define CL_CEF_PERMISSION_DENY 2
+int cl_cef_permission_request_answer(int request, int answer);
+
 void cl_cef_view_show_devtools(int id);
 void cl_cef_view_close_devtools(int id);
 void cl_cef_view_undo(int id);
