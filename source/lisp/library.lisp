@@ -385,6 +385,10 @@
   (timeout-ms :int)
   (success :pointer))
 
+(defcef "cl_cef_permission_request_answer" :int
+  (request :int)
+  (answer :int))
+
 (defcef "cl_cef_view_devtools_call" :pointer
   (id :int)
   (method :string)
