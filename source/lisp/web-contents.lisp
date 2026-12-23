@@ -155,6 +155,32 @@ week after three. Return NIL when the page no longer waits for REQUEST."
   (plusp (cl-cef-permission-request-answer
           request (ecase answer (:dismiss 0) (:allow 1) (:deny 2)))))
 
+(export-always 'site-setting)
+(defmethod site-setting ((web-contents web-contents) url permission &key (top-url url))
+  "Return whether Chromium stored `:allow' or `:block' for PERMISSION on URL.
+NIL means that it asks. PERMISSION is a name from a `:permission-request' event.
+TOP-URL is the page that embeds URL. The settings are those of WEB-CONTENTS'
+profile. Chromium does not consult the microphone and camera settings before it
+asks, so a listener has to."
+  (ecase (cl-cef-view-get-site-setting (id web-contents) url top-url permission)
+    (0 nil) (1 :allow) (2 :block)))
+
+(defmethod (setf site-setting) (setting (web-contents web-contents) url permission
+                                &key (top-url url))
+  "Store SETTING, `:allow', `:block' or NIL to ask again, for PERMISSION on URL.
+Signal an error when nothing was stored: Chromium has no setting for PERMISSION,
+or WEB-CONTENTS has no browser yet."
+  (unless (plusp (cl-cef-view-set-site-setting
+                  (id web-contents) url top-url permission
+                  (ecase setting ((nil) 0) (:allow 1) (:block 2))))
+    (error "Could not store the ~a permission of ~a." permission url))
+  setting)
+
+(export-always 'clear-permission-dismissals)
+(defmethod clear-permission-dismissals ((web-contents web-contents) url)
+  "Forget how often requests of URL were dismissed, and the block that led to."
+  (plusp (cl-cef-view-clear-permission-dismissals (id web-contents) url)))
+
 (export-always 'devtools-call)
 (defmethod devtools-call ((web-contents web-contents) method &optional params-json)
   "Run DevTools METHOD on WEB-CONTENTS and return the result JSON string.

@@ -5142,6 +5142,93 @@ int cl_cef_permission_request_answer(int request, int answer) {
   });
 }
 
+// The setting that stores the answer to a permission, under the name that
+// permission-request events use.  Other permissions are not stored per site.
+// Chromium aborts when asked for a setting that it does not have on the
+// platform.  On Linux, that is the one for protected-media-identifier.
+cef_content_setting_types_t SiteSettingType(const std::string& name) {
+  static const std::unordered_map<std::string, cef_content_setting_types_t> types = {
+      {"ar-session", CEF_CONTENT_SETTING_TYPE_AR},
+      {"camera-pan-tilt-zoom", CEF_CONTENT_SETTING_TYPE_CAMERA_PAN_TILT_ZOOM},
+      {"camera", CEF_CONTENT_SETTING_TYPE_MEDIASTREAM_CAMERA},
+      {"captured-surface-control", CEF_CONTENT_SETTING_TYPE_CAPTURED_SURFACE_CONTROL},
+      {"clipboard", CEF_CONTENT_SETTING_TYPE_CLIPBOARD_READ_WRITE},
+      {"geolocation", CEF_CONTENT_SETTING_TYPE_GEOLOCATION},
+      {"hand-tracking", CEF_CONTENT_SETTING_TYPE_HAND_TRACKING},
+      {"idle-detection", CEF_CONTENT_SETTING_TYPE_IDLE_DETECTION},
+      {"keyboard-lock", CEF_CONTENT_SETTING_TYPE_KEYBOARD_LOCK},
+      {"local-fonts", CEF_CONTENT_SETTING_TYPE_LOCAL_FONTS},
+      {"local-network", CEF_CONTENT_SETTING_TYPE_LOCAL_NETWORK},
+      {"loopback-network", CEF_CONTENT_SETTING_TYPE_LOOPBACK_NETWORK},
+      {"microphone", CEF_CONTENT_SETTING_TYPE_MEDIASTREAM_MIC},
+      {"midi-sysex", CEF_CONTENT_SETTING_TYPE_MIDI_SYSEX},
+      {"multiple-downloads", CEF_CONTENT_SETTING_TYPE_AUTOMATIC_DOWNLOADS},
+      {"notifications", CEF_CONTENT_SETTING_TYPE_NOTIFICATIONS},
+      {"pointer-lock", CEF_CONTENT_SETTING_TYPE_POINTER_LOCK},
+      {"sensors", CEF_CONTENT_SETTING_TYPE_SENSORS},
+      {"storage-access", CEF_CONTENT_SETTING_TYPE_STORAGE_ACCESS},
+      {"top-level-storage-access", CEF_CONTENT_SETTING_TYPE_TOP_LEVEL_STORAGE_ACCESS},
+      {"vr-session", CEF_CONTENT_SETTING_TYPE_VR},
+      {"web-app-installation", CEF_CONTENT_SETTING_TYPE_WEB_APP_INSTALLATION},
+      {"window-management", CEF_CONTENT_SETTING_TYPE_WINDOW_MANAGEMENT},
+  };
+  auto found = types.find(name);
+  return found == types.end() ? CEF_CONTENT_SETTING_TYPE_NUM_VALUES : found->second;
+}
+
+// The context whose site settings the page of view ID sees, or null.
+CefRefPtr<CefRequestContext> SiteSettingContext(int id) {
+  auto record = FindView(id);
+  return record && record->browser ? record->browser->GetHost()->GetRequestContext() : nullptr;
+}
+
+int cl_cef_view_get_site_setting(int id, const char* url, const char* top_url, const char* permission) {
+  std::string site = url ? url : "";
+  std::string top = top_url ? top_url : "";
+  auto type = SiteSettingType(permission ? permission : "");
+  return CallUI([&]() {
+    auto context = SiteSettingContext(id);
+    if (!context || type == CEF_CONTENT_SETTING_TYPE_NUM_VALUES)
+      return CL_CEF_SITE_SETTING_NONE;
+    switch (context->GetContentSetting(site, top, type)) {
+      case CEF_CONTENT_SETTING_VALUE_ALLOW:
+        return CL_CEF_SITE_SETTING_ALLOW;
+      case CEF_CONTENT_SETTING_VALUE_BLOCK:
+        return CL_CEF_SITE_SETTING_BLOCK;
+      default:
+        return CL_CEF_SITE_SETTING_NONE;
+    }
+  });
+}
+
+int cl_cef_view_set_site_setting(int id, const char* url, const char* top_url, const char* permission, int setting) {
+  std::string site = url ? url : "";
+  std::string top = top_url ? top_url : "";
+  auto type = SiteSettingType(permission ? permission : "");
+  return CallUI([&]() {
+    auto context = SiteSettingContext(id);
+    // Without a URL, this would change the default for every site.
+    if (!context || site.empty() || type == CEF_CONTENT_SETTING_TYPE_NUM_VALUES)
+      return 0;
+    context->SetContentSetting(site, top, type,
+                               setting == CL_CEF_SITE_SETTING_ALLOW   ? CEF_CONTENT_SETTING_VALUE_ALLOW
+                               : setting == CL_CEF_SITE_SETTING_BLOCK ? CEF_CONTENT_SETTING_VALUE_BLOCK
+                                                                      : CEF_CONTENT_SETTING_VALUE_DEFAULT);
+    return 1;
+  });
+}
+
+int cl_cef_view_clear_permission_dismissals(int id, const char* url) {
+  std::string site = url ? url : "";
+  return CallUI([&]() {
+    auto context = SiteSettingContext(id);
+    if (!context || site.empty())
+      return 0;
+    context->SetWebsiteSetting(site, site, CEF_CONTENT_SETTING_TYPE_PERMISSION_AUTOBLOCKER_DATA, nullptr);
+    return 1;
+  });
+}
+
 int cl_cef_view_is_audio_muted(int id) {
   auto record = FindView(id);
   return CallUI([&]() {

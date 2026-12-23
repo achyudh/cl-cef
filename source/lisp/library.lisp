@@ -383,6 +383,23 @@
   (request :int)
   (answer :int))
 
+(defcef "cl_cef_view_get_site_setting" :int
+  (id :int)
+  (url :string)
+  (top-url :string)
+  (permission :string))
+
+(defcef "cl_cef_view_set_site_setting" :int
+  (id :int)
+  (url :string)
+  (top-url :string)
+  (permission :string)
+  (setting :int))
+
+(defcef "cl_cef_view_clear_permission_dismissals" :int
+  (id :int)
+  (url :string))
+
 (defcef "cl_cef_view_devtools_call" :pointer
   (id :int)
   (method :string)
