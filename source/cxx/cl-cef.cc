@@ -28,6 +28,11 @@
 #include "include/wrapper/cef_helpers.h"
 #include "include/wrapper/cef_message_router.h"
 
+#if __has_include("include/internal/cef_viewport_capture.h")
+#include "include/internal/cef_viewport_capture.h"
+#define CL_CEF_HAS_VIEWPORT_CAPTURE
+#endif
+
 #include <algorithm>
 #include <atomic>
 #if defined(__x86_64__)
@@ -5073,6 +5078,49 @@ void* cl_cef_view_capture_screenshot(int id,
   if (max_height < 1)
     max_height = 4096;
 
+  auto copy_bytes = [size, success](const std::string& bytes) -> void* {
+    if (bytes.size() < 3)
+      return nullptr;
+    void* copy = std::malloc(bytes.size());
+    if (!copy)
+      return nullptr;
+    std::memcpy(copy, bytes.data(), bytes.size());
+    if (size)
+      *size = bytes.size();
+    if (success)
+      *success = 1;
+    return copy;
+  };
+
+#ifdef CL_CEF_HAS_VIEWPORT_CAPTURE
+  if (!beyond_viewport) {
+    using Capture = std::promise<std::string>;
+    auto capture = std::make_unique<Capture>();
+    auto result = capture->get_future();
+    auto reply = [](const void* data, size_t size, void* user) {
+      std::unique_ptr<Capture> capture(static_cast<Capture*>(user));
+      capture->set_value(data ? std::string(static_cast<const char*>(data), size)
+                              : std::string());
+    };
+    bool started = CallUI([&]() {
+      if (!record->safe_area_applied)
+        return false;
+      CefRefPtr<CefBrowser> browser = record->browser;
+      if (!browser && record->widget)
+        browser = record->widget->GetBrowser();
+      if (!browser)
+        return false;
+      cef_capture_visible_viewport(browser->GetIdentifier(), quality, reply, capture.release());
+      return true;
+    });
+    if (started) {
+      if (result.wait_for(std::chrono::seconds(30)) != std::future_status::ready)
+        return nullptr;
+      return copy_bytes(result.get());
+    }
+  }
+#endif
+
   auto visible_params = [quality]() {
     CefRefPtr<CefDictionaryValue> params = CefDictionaryValue::Create();
     params->SetString("format", "webp");
@@ -5110,17 +5158,7 @@ void* cl_cef_view_capture_screenshot(int id,
       waiter.cv.wait_for(lock, std::chrono::seconds(30),
                          [&]() { return waiter.done; });
     }
-    if (waiter.bytes.size() < 3)
-      return nullptr;
-    void* copy = std::malloc(waiter.bytes.size());
-    if (!copy)
-      return nullptr;
-    std::memcpy(copy, waiter.bytes.data(), waiter.bytes.size());
-    if (size)
-      *size = waiter.bytes.size();
-    if (success)
-      *success = 1;
-    return copy;
+    return copy_bytes(waiter.bytes);
   }
 
   bool shot_ok = false;
