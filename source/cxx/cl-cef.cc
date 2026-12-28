@@ -81,6 +81,27 @@
 #include <sys/proc_info.h>
 #endif
 
+extern "C" {
+typedef void (*cef_document_preview_band_callback)(int width,
+                                                   int height,
+                                                   int y,
+                                                   const void* rgba,
+                                                   size_t size,
+                                                   void* user);
+typedef void (*cef_document_preview_done_callback)(const void* webp,
+                                                   size_t size,
+                                                   void* user);
+void cef_capture_document_preview_bands(
+    int browser_id,
+    int max_width,
+    int max_height,
+    int quality,
+    cef_document_preview_band_callback band,
+    void* band_user,
+    cef_document_preview_done_callback done,
+    void* user) __attribute__((weak));
+}
+
 struct cl_cef_response {
   std::string data;
   std::string mime = "text/html";
@@ -4958,6 +4979,70 @@ void cl_cef_view_insert_text(int id, const char* text) {
   });
 }
 
+namespace {
+struct DocumentBandTarget {
+  int panel_id = 0;
+  int generation = 0;
+};
+
+std::mutex g_document_band_mutex;
+std::unordered_map<int, std::vector<DocumentBandTarget>> g_document_bands;
+
+void PutLittleEndian(uint8_t* out, uint32_t value) {
+  out[0] = static_cast<uint8_t>(value);
+  out[1] = static_cast<uint8_t>(value >> 8);
+  out[2] = static_cast<uint8_t>(value >> 16);
+  out[3] = static_cast<uint8_t>(value >> 24);
+}
+
+void DeliverDocumentBand(int width,
+                         int height,
+                         int y,
+                         const void* rgba,
+                         size_t size,
+                         void* user) {
+  int source = static_cast<int>(reinterpret_cast<intptr_t>(user));
+  std::vector<DocumentBandTarget> targets;
+  {
+    std::lock_guard<std::mutex> lock(g_document_band_mutex);
+    auto found = g_document_bands.find(source);
+    if (found == g_document_bands.end())
+      return;
+    targets = found->second;
+  }
+  if (width <= 0 || !rgba || size < static_cast<size_t>(width) * 4)
+    return;
+  int rows = static_cast<int>(size / (static_cast<size_t>(width) * 4));
+  if (rows <= 0)
+    return;
+  std::vector<uint8_t> packet(24 + size);
+  packet[0] = 'N';
+  packet[1] = 'Y';
+  packet[2] = 'B';
+  packet[3] = 'D';
+  PutLittleEndian(packet.data() + 8, static_cast<uint32_t>(width));
+  PutLittleEndian(packet.data() + 12, static_cast<uint32_t>(height));
+  PutLittleEndian(packet.data() + 16, static_cast<uint32_t>(y));
+  PutLittleEndian(packet.data() + 20, static_cast<uint32_t>(rows));
+  std::memcpy(packet.data() + 24, rgba, size);
+  for (const DocumentBandTarget& target : targets) {
+    PutLittleEndian(packet.data() + 4, static_cast<uint32_t>(target.generation));
+    cl_cef_view_post_bytes(target.panel_id, "nyxt-minimap-band", packet.data(),
+                           packet.size());
+  }
+}
+}  // namespace
+
+void cl_cef_view_clear_document_bands(int id) {
+  std::lock_guard<std::mutex> lock(g_document_band_mutex);
+  g_document_bands.erase(id);
+}
+
+void cl_cef_view_add_document_band(int id, int panel_id, int generation) {
+  std::lock_guard<std::mutex> lock(g_document_band_mutex);
+  g_document_bands[id].push_back(DocumentBandTarget{panel_id, generation});
+}
+
 int cl_cef_view_post_bytes(int id, const char* name, const void* bytes, size_t size) {
   if (!name || !name[0] || !bytes || size == 0)
     return 0;
@@ -5176,8 +5261,16 @@ void* cl_cef_view_capture_screenshot(int id,
       waiting->done = true;
       waiting->cv.notify_one();
     };
-    browser->GetHost()->CaptureDocumentPreview(max_width, max_height, quality,
-                                               on_preview, &waiter);
+    if (cef_capture_document_preview_bands) {
+      cef_capture_document_preview_bands(
+          browser->GetIdentifier(), max_width, max_height, quality,
+          DeliverDocumentBand,
+          reinterpret_cast<void*>(static_cast<intptr_t>(id)), on_preview,
+          &waiter);
+    } else {
+      browser->GetHost()->CaptureDocumentPreview(max_width, max_height, quality,
+                                                 on_preview, &waiter);
+    }
     {
       std::unique_lock<std::mutex> lock(waiter.mu);
       waiter.cv.wait_for(lock, std::chrono::seconds(30),

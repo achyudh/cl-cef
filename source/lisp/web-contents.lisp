@@ -165,6 +165,23 @@ Must be called off the CEF UI thread. Returns NIL when the call fails."
         (return-from devtools-call nil))
       (take-string pointer))))
 
+(export-always 'clear-document-bands)
+(defmethod clear-document-bands ((web-contents web-contents))
+  "Stop sending document-preview bands from WEB-CONTENTS."
+  (when (and *library-loaded-p*
+             (cffi:foreign-symbol-pointer "cl_cef_view_clear_document_bands"))
+    (cl-cef-view-clear-document-bands (id web-contents)))
+  nil)
+
+(export-always 'add-document-band)
+(defmethod add-document-band ((web-contents web-contents) panel generation)
+  "Send later preview bands from WEB-CONTENTS to PANEL, tagged with GENERATION."
+  (when (and *library-loaded-p*
+             (cffi:foreign-symbol-pointer "cl_cef_view_add_document_band")
+             panel)
+    (cl-cef-view-add-document-band (id web-contents) (id panel) generation))
+  nil)
+
 (export-always 'capture-screenshot)
 (defmethod capture-screenshot ((web-contents web-contents)
                                &key beyond-viewport-p

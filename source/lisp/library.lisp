@@ -397,6 +397,14 @@
   (size :pointer)
   (success :pointer))
 
+(defcef "cl_cef_view_clear_document_bands" :void
+  (id :int))
+
+(defcef "cl_cef_view_add_document_band" :void
+  (id :int)
+  (panel-id :int)
+  (generation :int))
+
 (defcef "cl_cef_view_insert_css" :pointer
   (id :int)
   (css :string))

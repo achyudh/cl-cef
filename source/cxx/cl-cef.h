@@ -258,6 +258,12 @@ void* cl_cef_view_capture_screenshot(int id,
                                      size_t* size,
                                      int* success);
 
+/* Drop the panels that receive document-preview bands from view ID. */
+void cl_cef_view_clear_document_bands(int id);
+
+/* Send later preview bands from view ID to PANEL_ID, tagged with GENERATION. */
+void cl_cef_view_add_document_band(int id, int panel_id, int generation);
+
 /* Returns a malloc'd identifier. CSS is reapplied after each navigation. */
 char* cl_cef_view_insert_css(int id, const char* css);
 void cl_cef_view_remove_inserted_css(int id, const char* key);
