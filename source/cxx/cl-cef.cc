@@ -2427,17 +2427,30 @@ class Client : public CefClient,
     return this;
   }
 
+  bool OnRenderProcessUnresponsive(
+      CefRefPtr<CefBrowser> browser,
+      CefRefPtr<CefUnresponsiveProcessCallback> callback) override {
+    (void)browser;
+    // A hung renderer never finishes navigation. Ending it produces
+    // OnRenderProcessTerminated, which Lisp can recover from.
+    if (callback)
+      callback->Terminate();
+    return true;
+  }
+
   void OnRenderProcessTerminated(CefRefPtr<CefBrowser> browser,
                                  TerminationStatus status,
                                  int error_code,
                                  const CefString& error_string) override {
     (void)browser;
-    (void)status;
-    (void)error_code;
-    (void)error_string;
     auto record = FindView(view_id_);
     if (record && record->devtools_observer)
       record->devtools_observer->CancelAll();
+    Emit(view_id_,
+         "{\"event\":\"render-process-terminated\",\"status\":" +
+             std::to_string(static_cast<int>(status)) +
+             ",\"errorCode\":" + std::to_string(error_code) +
+             ",\"errorString\":" + JsonString(error_string.ToString()) + "}");
   }
 
   CefResourceRequestHandler::ReturnValue OnBeforeResourceLoad(
