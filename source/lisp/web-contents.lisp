@@ -132,18 +132,24 @@ Return NIL when this build of libcl-cef has no `cl_cef_view_post_bytes'."
   (cl-cef-view-execute-javascript (id web-contents) code))
 
 (export-always 'execute-javascript-synchronous)
-(defmethod execute-javascript-synchronous ((web-contents web-contents) code &key user-gesture)
+(defmethod execute-javascript-synchronous ((web-contents web-contents) code
+                                           &key user-gesture timeout-ms)
   "Evaluate CODE and return the JSON value decoded into Lisp.
+Return NIL and :TIMEOUT if the renderer does not reply within TIMEOUT-MS
+milliseconds (default 30000).
 Must be called off the CEF UI thread. USER-GESTURE is ignored."
   (declare (ignore user-gesture))
   (cffi:with-foreign-object (success :int)
-    (let ((pointer (cl-cef-view-execute-javascript-sync (id web-contents) code success)))
-      (unless (plusp (cffi:mem-ref success :int))
-        (warn "CEF failed to evaluate JavaScript:~%~a" code)
-        (return-from execute-javascript-synchronous nil))
-      (let ((json (take-string pointer)))
-        (when json
-          (cl-json:decode-json-from-string json))))))
+    (let ((pointer (if timeout-ms
+                       (cl-cef-view-execute-javascript-sync-with-timeout
+                        (id web-contents) code timeout-ms success)
+                       (cl-cef-view-execute-javascript-sync (id web-contents) code success))))
+      (case (cffi:mem-ref success :int)
+        (1 (when-let ((json (take-string pointer)))
+             (cl-json:decode-json-from-string json)))
+        (-1 (values nil :timeout))
+        (otherwise
+         (warn "CEF failed to evaluate JavaScript:~%~a" code))))))
 
 (export-always 'devtools-call)
 (defmethod devtools-call ((web-contents web-contents) method &optional params-json)

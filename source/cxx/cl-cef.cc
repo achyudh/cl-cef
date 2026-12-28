@@ -4998,6 +4998,13 @@ void cl_cef_view_execute_javascript(int id, const char* code) {
 }
 
 char* cl_cef_view_execute_javascript_sync(int id, const char* code, int* success) {
+  return cl_cef_view_execute_javascript_sync_with_timeout(id, code, 30000, success);
+}
+
+char* cl_cef_view_execute_javascript_sync_with_timeout(int id,
+                                                       const char* code,
+                                                       int timeout_ms,
+                                                       int* success) {
   if (success)
     *success = 0;
   if (CefCurrentlyOn(TID_UI))
@@ -5026,10 +5033,15 @@ char* cl_cef_view_execute_javascript_sync(int id, const char* code, int* success
   bool completed = false;
   {
     std::unique_lock<std::mutex> lock(waiter->mu);
-    completed = waiter->cv.wait_for(lock, std::chrono::seconds(30), [&]() { return waiter->done; });
+    completed = waiter->cv.wait_for(lock, std::chrono::milliseconds(timeout_ms),
+                                    [&]() { return waiter->done; });
   }
-  if (!completed && observer)
+  if (!completed) {
     observer->Cancel(message_id);
+    if (success)
+      *success = -1;
+    return nullptr;
+  }
   if (success)
     *success = waiter->success ? 1 : 0;
   return waiter->success ? Dup(waiter->json) : nullptr;

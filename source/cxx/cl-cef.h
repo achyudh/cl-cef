@@ -224,10 +224,15 @@ int cl_cef_view_post_bytes(int id, const char* name, const void* bytes, size_t s
 
 /*
  * Evaluate CODE and return a malloc'd JSON encoding of the result.
- * *SUCCESS is 1 when evaluation succeeded. Must not be called on the UI thread.
+ * *SUCCESS is 1 on success, -1 on timeout and 0 on other failures.
+ * Must not be called on the UI thread.
  * Caller frees the string with cl_cef_string_free.
  */
 char* cl_cef_view_execute_javascript_sync(int id, const char* code, int* success);
+char* cl_cef_view_execute_javascript_sync_with_timeout(int id,
+                                                       const char* code,
+                                                       int timeout_ms,
+                                                       int* success);
 
 /*
  * Run DevTools METHOD with PARAMS_JSON, a JSON object or NULL.

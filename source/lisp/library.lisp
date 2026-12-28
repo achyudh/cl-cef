@@ -376,6 +376,12 @@
   (code :string)
   (success :pointer))
 
+(defcef "cl_cef_view_execute_javascript_sync_with_timeout" :pointer
+  (id :int)
+  (code :string)
+  (timeout-ms :int)
+  (success :pointer))
+
 (defcef "cl_cef_view_devtools_call" :pointer
   (id :int)
   (method :string)
