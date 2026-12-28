@@ -252,18 +252,21 @@ write barrier, so that handler has to stay disabled."
     (error "Protocols need to be set before launching ~a." interface))
   (setf (slot-value interface 'protocols) value))
 
-(cffi:defcallback event-callback :int ((object-id :int) (json :string))
-  (handler-case (dispatch-event object-id json)
+;; SBCL forces SPEED 3 in alien callbacks. Use normal policy for the pointer
+;; handoff and decode borrowed strings inside the handlers' error boundaries.
+(defun callback-string (pointer)
+  (cffi:foreign-string-to-lisp pointer :encoding :utf-8))
+
+(cffi:defcallback event-callback :int ((object-id :int) (json :pointer))
+  #+sbcl (declare (optimize (speed 1)))
+  (handler-case (dispatch-event object-id (callback-string json))
     (error (condition)
       (warn "cl-cef event error: ~a" condition)
       0)))
 
-(cffi:defcallback scheme-callback :void ((scheme :string) (url :string) (response :pointer))
-  (handler-case (dispatch-scheme scheme url response)
-    (error (condition)
-      (cl-cef-response-set response (cffi:null-pointer) 0 "text/plain" 500 "Error"
-                           (format nil "content-type: text/plain~%"))
-      (warn "cl-cef scheme error: ~a" condition))))
+(cffi:defcallback scheme-callback :void ((scheme :pointer) (url :pointer) (response :pointer))
+  #+sbcl (declare (optimize (speed 1)))
+  (dispatch-scheme scheme url response))
 
 (cffi:defcallback ready-callback :void ()
   (when *launch-ready*
@@ -294,12 +297,16 @@ write barrier, so that handler has to stay disabled."
   "Scheme name to request handler. Defined here, filled by `handle-callback'.")
 
 (defun dispatch-scheme (scheme url response)
-  (let ((callback (gethash scheme *scheme-callbacks*)))
-    (if callback
+  (handler-case
+      (if-let ((callback (gethash (callback-string scheme) *scheme-callbacks*)))
         (multiple-value-bind (data mime status headers reason)
-            (funcall callback url)
+            (funcall callback (callback-string url))
           (fill-response response data mime status headers reason))
-        (cl-cef-response-set response (cffi:null-pointer) 0 "text/plain" 404 "Not Found" ""))))
+        (cl-cef-response-set response (cffi:null-pointer) 0 "text/plain" 404 "Not Found" ""))
+    (error (condition)
+      (cl-cef-response-set response (cffi:null-pointer) 0 "text/plain" 500 "Error"
+                           (format nil "content-type: text/plain~%"))
+      (warn "cl-cef scheme error: ~a" condition))))
 
 (defun fill-response (response data mime status headers reason)
   (let* ((octets (etypecase data
@@ -383,7 +390,7 @@ thread. When ONCE-P is non-nil, CALLBACK is removed after it runs."))
           (setf *ui-queue-tail* nil))))))
 
 (cffi:defcallback drain-ui-queue :void ()
-  (loop for task = (dequeue-ui)
+  (loop for task of-type (or null function) = (dequeue-ui)
         while task
         do (handler-case (funcall task)
              (error (condition)
@@ -458,25 +465,31 @@ On Darwin this must be the process main thread."
   (cl-cef-run-message-loop (cffi:null-pointer))
   (finalize-cef interface))
 
+(declaim (type (or null function) *request-decider*))
 (defvar *request-decider* nil
   "Function of (url document-url type-name). Returns blockp, the cosmetic
 payload, a replacement encoding, and an optional document-start script.
 Only replacements rewrite the response body. NIL allows every request.")
 
-(cffi:defcallback request-callback :void
-    ((url :string) (document-url :string) (resource-type :string) (decision :pointer))
+(defun dispatch-request (url document-url resource-type decision)
   (handler-case
-      (if *request-decider*
-          (multiple-value-bind (blockp css replacements script)
-              (funcall *request-decider* url document-url resource-type)
-            (cl-cef-request-decision-set decision (if blockp 1 0) (or css ""))
-            (when script
-              (cl-cef-request-decision-script decision script))
-            (cl-cef-request-decision-replace decision (or replacements "")))
-          (cl-cef-request-decision-set decision 0 ""))
+      (if-let ((decide *request-decider*))
+        (multiple-value-bind (blockp css replacements script)
+            (funcall decide (callback-string url) (callback-string document-url)
+                     (callback-string resource-type))
+          (cl-cef-request-decision-set decision (if blockp 1 0) (or css ""))
+          (when script
+            (cl-cef-request-decision-script decision script))
+          (cl-cef-request-decision-replace decision (or replacements "")))
+        (cl-cef-request-decision-set decision 0 ""))
     (error (condition)
       (warn "cl-cef request filter error: ~a" condition)
       (cl-cef-request-decision-set decision 0 ""))))
+
+(cffi:defcallback request-callback :void
+    ((url :pointer) (document-url :pointer) (resource-type :pointer) (decision :pointer))
+  #+sbcl (declare (optimize (speed 1)))
+  (dispatch-request url document-url resource-type decision))
 
 (defvar *request-thread* nil
   "Lisp thread that decides whether a network request is blocked.
