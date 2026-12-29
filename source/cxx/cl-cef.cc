@@ -100,6 +100,7 @@ void cef_capture_document_preview_bands(
     void* band_user,
     cef_document_preview_done_callback done,
     void* user) __attribute__((weak));
+void cef_cancel_document_preview(int browser_id) __attribute__((weak));
 }
 
 struct cl_cef_response {
@@ -4987,6 +4988,13 @@ struct DocumentBandTarget {
 
 std::mutex g_document_band_mutex;
 std::unordered_map<int, std::vector<DocumentBandTarget>> g_document_bands;
+struct DocumentPreview {
+  int browser_id = 0;
+  const void* owner = nullptr;
+};
+std::unordered_map<int, DocumentPreview> g_document_previews;
+std::unordered_set<int> g_pending_document_previews;
+std::unordered_set<int> g_cancelled_document_previews;
 
 void PutLittleEndian(uint8_t* out, uint32_t value) {
   out[0] = static_cast<uint8_t>(value);
@@ -5036,11 +5044,23 @@ void DeliverDocumentBand(int width,
 void cl_cef_view_clear_document_bands(int id) {
   std::lock_guard<std::mutex> lock(g_document_band_mutex);
   g_document_bands.erase(id);
+  g_pending_document_previews.erase(id);
+  g_cancelled_document_previews.erase(id);
+}
+
+void cl_cef_view_cancel_document_preview(int id) {
+  std::lock_guard<std::mutex> lock(g_document_band_mutex);
+  if (g_pending_document_previews.count(id))
+    g_cancelled_document_previews.insert(id);
+  auto found = g_document_previews.find(id);
+  if (found != g_document_previews.end() && cef_cancel_document_preview)
+    cef_cancel_document_preview(found->second.browser_id);
 }
 
 void cl_cef_view_add_document_band(int id, int panel_id, int generation) {
   std::lock_guard<std::mutex> lock(g_document_band_mutex);
   g_document_bands[id].push_back(DocumentBandTarget{panel_id, generation});
+  g_pending_document_previews.insert(id);
 }
 
 int cl_cef_view_post_bytes(int id, const char* name, const void* bytes, size_t size) {
@@ -5252,31 +5272,52 @@ void* cl_cef_view_capture_screenshot(int id,
       std::condition_variable cv;
       bool done = false;
       std::string bytes;
-    } waiter;
+    };
+    auto waiter = std::make_shared<PreviewWaiter>();
+    auto* holder = new std::shared_ptr<PreviewWaiter>(waiter);
     auto on_preview = [](const void* jpeg, size_t jpeg_size, void* user) {
-      auto* waiting = static_cast<PreviewWaiter*>(user);
+      std::unique_ptr<std::shared_ptr<PreviewWaiter>> held(
+          static_cast<std::shared_ptr<PreviewWaiter>*>(user));
+      PreviewWaiter* waiting = held->get();
       std::lock_guard<std::mutex> lock(waiting->mu);
       if (jpeg && jpeg_size >= 3)
         waiting->bytes.assign(static_cast<const char*>(jpeg), jpeg_size);
       waiting->done = true;
       waiting->cv.notify_one();
     };
+    const int browser_id = browser->GetIdentifier();
     if (cef_capture_document_preview_bands) {
+      std::lock_guard<std::mutex> lock(g_document_band_mutex);
+      g_pending_document_previews.erase(id);
+      if (g_cancelled_document_previews.erase(id)) {
+        delete holder;
+        return nullptr;
+      }
+      g_document_previews[id] = DocumentPreview{browser_id, waiter.get()};
       cef_capture_document_preview_bands(
-          browser->GetIdentifier(), max_width, max_height, quality,
+          browser_id, max_width, max_height, quality,
           DeliverDocumentBand,
           reinterpret_cast<void*>(static_cast<intptr_t>(id)), on_preview,
-          &waiter);
+          holder);
     } else {
       browser->GetHost()->CaptureDocumentPreview(max_width, max_height, quality,
-                                                 on_preview, &waiter);
+                                                 on_preview, holder);
     }
+    std::unique_lock<std::mutex> lock(waiter->mu);
+    const bool finished = waiter->cv.wait_for(lock, std::chrono::seconds(30),
+                                              [&]() { return waiter->done; });
+    std::string bytes = finished ? std::move(waiter->bytes) : std::string();
+    lock.unlock();
     {
-      std::unique_lock<std::mutex> lock(waiter.mu);
-      waiter.cv.wait_for(lock, std::chrono::seconds(30),
-                         [&]() { return waiter.done; });
+      std::lock_guard<std::mutex> guard(g_document_band_mutex);
+      auto found = g_document_previews.find(id);
+      if (found != g_document_previews.end() && found->second.owner == waiter.get()) {
+        g_document_previews.erase(found);
+        if (!finished && cef_cancel_document_preview)
+          cef_cancel_document_preview(browser_id);
+      }
     }
-    return copy_bytes(waiter.bytes);
+    return copy_bytes(bytes);
   }
 
   bool shot_ok = false;

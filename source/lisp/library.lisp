@@ -405,6 +405,9 @@
   (panel-id :int)
   (generation :int))
 
+(defcef "cl_cef_view_cancel_document_preview" :void
+  (id :int))
+
 (defcef "cl_cef_view_insert_css" :pointer
   (id :int)
   (css :string))

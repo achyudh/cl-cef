@@ -182,6 +182,15 @@ Must be called off the CEF UI thread. Returns NIL when the call fails."
     (cl-cef-view-add-document-band (id web-contents) (id panel) generation))
   nil)
 
+(export-always 'cancel-document-preview)
+(defmethod cancel-document-preview ((web-contents web-contents))
+  "Stop the document preview of WEB-CONTENTS.
+When bands are registered and the preview has not started, skip that preview."
+  (when (and *library-loaded-p*
+             (cffi:foreign-symbol-pointer "cl_cef_view_cancel_document_preview"))
+    (cl-cef-view-cancel-document-preview (id web-contents)))
+  nil)
+
 (export-always 'capture-screenshot)
 (defmethod capture-screenshot ((web-contents web-contents)
                                &key beyond-viewport-p
