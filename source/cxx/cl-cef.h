@@ -177,6 +177,11 @@ void cl_cef_set_background_color(unsigned int color);
  * system, 1 is light, and 2 is dark.  It applies to every request context. */
 void cl_cef_set_color_scheme(int scheme);
 
+/* Whether Chromium darkens the pages that have no dark theme of their own, in
+ * every request context.  Unlike an override through DevTools, this stays with
+ * a page until the next one paints. */
+void cl_cef_set_dark_pages(int enabled);
+
 int cl_cef_view_create(const char* url, int alloy, int isolated, unsigned int background_color);
 void cl_cef_view_destroy(int id);
 void cl_cef_view_set_background_color(int id, unsigned int color);

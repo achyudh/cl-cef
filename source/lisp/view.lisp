@@ -83,6 +83,17 @@ Chromium keeps it in the profile for later sessions."
   (cl-cef-set-color-scheme (ecase scheme (:system 0) (:light 1) (:dark 2)))
   scheme)
 
+(export-always 'set-dark-pages)
+(defun set-dark-pages (enabled-p)
+  "Have Chromium darken the pages that have no dark theme of their own, or not.
+It applies at once, to every view, and Chromium keeps it in the profile for
+later sessions.  DevTools' Emulation.setAutoDarkModeOverride does the same for
+one view, but only until its page is left: that page then shows as it is until
+the next one paints."
+  (ensure-library)
+  (cl-cef-set-dark-pages (if enabled-p 1 0))
+  enabled-p)
+
 (export-always 'set-default-background-color)
 (defun set-default-background-color (color)
   "Set the background used before a document paints, and behind views.

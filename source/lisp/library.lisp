@@ -223,6 +223,9 @@
 (defcef "cl_cef_set_color_scheme" :void
   (scheme :int))
 
+(defcef "cl_cef_set_dark_pages" :void
+  (enabled :int))
+
 (defcef "cl_cef_view_create" :int
   (url :string)
   (alloy :int)

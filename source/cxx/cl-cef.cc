@@ -525,6 +525,19 @@ void ApplyColorScheme(const CefRefPtr<CefRequestContext>& context) {
                                               : CEF_COLOR_VARIANT_SYSTEM,
                                 0);
 }
+// Whether Chromium darkens the pages that have no dark theme of their own.
+std::atomic<bool> g_dark_pages{false};
+
+void ApplyDarkPages(const CefRefPtr<CefRequestContext>& context) {
+  if (!context)
+    return;
+  CefRefPtr<CefValue> value = CefValue::Create();
+  value->SetBool(g_dark_pages.load());
+  CefString error;
+  // The profile keeps this as well.
+  context->SetPreference("webkit.webprefs.force_dark_mode_enabled", value, error);
+}
+
 std::atomic<bool> g_quitting{false};
 std::atomic<bool> g_loop_done{false};
 // Browsers still alive. Released on the UI thread, before CefShutdown.
@@ -4691,6 +4704,7 @@ void ViewContextHandler::OnRequestContextInitialized(CefRefPtr<CefRequestContext
   if (!record_->destroying && context) {
     record_->context = context;
     ApplyColorScheme(context);
+    ApplyDarkPages(context);
     // The status, message, and prompt views use this context. Their buttons
     // fetch lisp: URLs, which only resolve where a factory is registered.
     RegisterSchemeFactories(context);
@@ -4724,24 +4738,38 @@ void cl_cef_set_background_color(unsigned int color) {
   });
 }
 
+// The request context of ordinary views, and those of isolated ones.  On the UI
+// thread.
+std::vector<CefRefPtr<CefRequestContext>> RequestContexts() {
+  std::vector<CefRefPtr<CefRequestContext>> contexts;
+  if (CefRefPtr<CefRequestContext> global = CefRequestContext::GetGlobalContext())
+    contexts.push_back(global);
+  std::lock_guard<std::mutex> lock(g_mu);
+  for (const auto& entry : g_views) {
+    const auto& record = entry.second;
+    if (record && record->isolated && record->context)
+      contexts.push_back(record->context);
+  }
+  return contexts;
+}
+
 void cl_cef_set_color_scheme(int scheme) {
   g_color_scheme.store(scheme == 1 || scheme == 2 ? scheme : 0);
   if (!g_initialized.load())
     return;
   CallUI([]() {
-    std::vector<CefRefPtr<CefRequestContext>> contexts;
-    if (CefRefPtr<CefRequestContext> global = CefRequestContext::GetGlobalContext())
-      contexts.push_back(global);
-    {
-      std::lock_guard<std::mutex> lock(g_mu);
-      for (const auto& entry : g_views) {
-        const auto& record = entry.second;
-        if (record && record->isolated && record->context)
-          contexts.push_back(record->context);
-      }
-    }
-    for (const auto& context : contexts)
+    for (const auto& context : RequestContexts())
       ApplyColorScheme(context);
+  });
+}
+
+void cl_cef_set_dark_pages(int enabled) {
+  g_dark_pages.store(enabled != 0);
+  if (!g_initialized.load())
+    return;
+  CallUI([]() {
+    for (const auto& context : RequestContexts())
+      ApplyDarkPages(context);
   });
 }
 
